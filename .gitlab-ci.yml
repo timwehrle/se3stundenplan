@@ -1,0 +1,72 @@
+stages:
+  - test
+
+variables:
+  NODE_VERSION: "20"
+  PYTHON_VERSION: "3.11"
+
+# Cache für beide Jobs, damit node_modules und venv nicht jedes Mal neu geladen werden
+cache:
+  key:
+    files:
+      - frontend/package-lock.json
+      - backend/requirements.txt
+  paths:
+    - frontend/node_modules/
+    - backend/.venv/
+
+# Globale Regel: Pipeline nur ausführen, wenn relevante Dateien geändert wurden
+workflow:
+  rules:
+    - changes:
+        - frontend/**/* # Frontend-Änderungen
+        - backend/**/* # Backend-Änderungen
+        - .gitlab-ci.yml # oder CI-Konfig selbst
+      when: always
+    - when: never # sonst gar nicht laufen
+
+test:frontend:
+  stage: test
+  image: node:${NODE_VERSION}
+  before_script:
+    - cd frontend
+    - npm ci
+  script:
+    - npm run lint
+    - npm run test:ci
+  artifacts:
+    reports:
+      junit: frontend/coverage/junit.xml
+    paths:
+      - frontend/coverage/
+    expire_in: 1 week
+  rules:
+    # Job nur, wenn Frontend (oder CI-Config) betroffen ist
+    - changes:
+        - .gitlab-ci.yml
+        - frontend/**/*
+
+test:backend:
+  stage: test
+  image: python:${PYTHON_VERSION}
+  before_script:
+    - cd backend
+    - python -m venv .venv
+    - source .venv/bin/activate
+    - pip install --upgrade pip
+    - pip install -r requirements.txt
+  script:
+    - source .venv/bin/activate
+    - python -m pytest --verbose
+  artifacts:
+    when: always
+    reports:
+      junit: backend/pytest-results.xml
+    paths:
+      - backend/htmlcov/
+    expire_in: 1 week
+  rules:
+    # Job nur, wenn Backend (oder CI-Config) betroffen ist
+    - changes:
+        - .gitlab-ci.yml
+        - backend/**/*
